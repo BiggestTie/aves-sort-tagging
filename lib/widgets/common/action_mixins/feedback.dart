@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:aves/model/settings/enums/accessibility_timeout.dart';
 import 'package:aves/model/settings/settings.dart';
+import 'package:aves/services/bulk_operation_service.dart';
 import 'package:aves/theme/colors.dart';
 import 'package:aves/theme/durations.dart';
 import 'package:aves/theme/icons.dart';
@@ -143,22 +144,36 @@ mixin FeedbackMixin {
     Future<void> Function(Set<T> processed)? onDone,
   }) async {
     final opCompleter = Completer();
-    await showAvesDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => ReportOverlay<T>(
-        opStream: opStream,
-        itemCount: itemCount,
-        onCancel: onCancel,
-        onDone: (processed) async {
-          Navigator.maybeOf(context)?.pop();
-          await onDone?.call(processed);
-          opCompleter.complete();
-        },
-      ),
-      routeSettings: const RouteSettings(name: ReportOverlay.routeName),
-    );
-    return opCompleter.future;
+    // keeps the app running if the user switches to another app during the operation
+    const title = 'Working on your items…';
+    final total = itemCount ?? 0;
+    var done = 0;
+    await BulkOperationService.start(title: title, total: total);
+    final trackedStream = opStream.map((event) {
+      done++;
+      BulkOperationService.update(title: title, done: done, total: total);
+      return event;
+    });
+    try {
+      await showAvesDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => ReportOverlay<T>(
+          opStream: trackedStream,
+          itemCount: itemCount,
+          onCancel: onCancel,
+          onDone: (processed) async {
+            Navigator.maybeOf(context)?.pop();
+            await onDone?.call(processed);
+            opCompleter.complete();
+          },
+        ),
+        routeSettings: const RouteSettings(name: ReportOverlay.routeName),
+      );
+      return await opCompleter.future;
+    } finally {
+      await BulkOperationService.stop();
+    }
   }
 }
 

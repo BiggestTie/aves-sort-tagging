@@ -296,6 +296,12 @@
             android:foregroundServiceType="dataSync|mediaProcessing"
             tools:node="merge" />
 
+        <!-- keeps the app running during bulk operations -->
+        <service
+            android:name=".BulkOperationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
+
         <service
             android:name=".MediaPlaybackService"
             android:exported="false"
