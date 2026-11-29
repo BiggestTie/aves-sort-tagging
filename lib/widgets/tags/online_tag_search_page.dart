@@ -35,11 +35,30 @@ class OnlineTagSearchPage extends StatefulWidget {
   // tags already on the item
   final Set<String> currentTags;
 
+  // tags already known (e.g. from a downloaded comic `meta.json`), reviewed without searching online
+  final OnlinePostTags? presetTags;
+  final String? presetTitle;
+  final String? presetSource;
+  final String? presetLink;
+
+  // whether to offer adding the suggested tags to the next items without review
+  final bool offerApplyToRest;
+
+  // in the tags popped, when the user chose to add the suggested tags to the next items without review
+  static const applyToRestMarker = '\u0000applyToRest';
+
   const new({
     super.key,
     required this.entry,
     required this.currentTags,
+    this.presetTags,
+    this.presetTitle,
+    this.presetSource,
+    this.presetLink,
+    this.offerApplyToRest = false,
   });
+
+  bool get isPreset => presetTags != null;
 
   @override
   State<OnlineTagSearchPage> createState() => _OnlineTagSearchPageState();
@@ -59,8 +78,15 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
   @override
   void initState() {
     super.initState();
-    // after the first frame, as it may show a dialog
-    WidgetsBinding.instance.addPostFrameCallback((_) => _search());
+    final presetTags = widget.presetTags;
+    if (presetTags != null) {
+      TagCatalog.instance.ensureLoaded().then((_) {
+        if (mounted) _setTags(presetTags);
+      });
+    } else {
+      // after the first frame, as it may show a dialog
+      WidgetsBinding.instance.addPostFrameCallback((_) => _search());
+    }
   }
 
   Future<void> _search() async {
@@ -111,6 +137,11 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
   }
 
   void _setResult(OnlineTagSearchResult result) {
+    _result = result;
+    _setTags(result.tags);
+  }
+
+  void _setTags(OnlinePostTags tags) {
     final source = context.read<CollectionSource>();
     final suggester = OnlineTagSuggester(
       knownTags: {...source.sortedTags, ...TagCatalog.instance.tags},
@@ -119,9 +150,8 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
     );
     final currentTags = TagPath.expand(widget.currentTags);
     // tags already on the item are not suggested again
-    final suggestions = suggester.suggest(result.tags).whereNot((v) => currentTags.contains(v.target)).toList();
+    final suggestions = suggester.suggest(tags).whereNot((v) => currentTags.contains(v.target)).toList();
     setState(() {
-      _result = result;
       _suggestions = suggestions;
       _checked
         ..clear()
@@ -168,21 +198,27 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
   Widget build(BuildContext context) {
     return AvesScaffold(
       appBar: AppBar(
-        title: const Text('Find tags online'),
+        title: Text(widget.isPreset ? 'Review tags' : 'Find tags online'),
         actions: [
-          IconButton(
-            icon: const Icon(AIcons.settings),
-            onPressed: () => showSauceNaoKeyDialog(context),
-            tooltip: 'SauceNAO API key',
-          ),
+          if (widget.isPreset && widget.offerApplyToRest && !_loading)
+            TextButton(
+              onPressed: () => _apply(applyToRest: true),
+              child: const Text('Add suggested to all'),
+            ),
+          if (!widget.isPreset)
+            IconButton(
+              icon: const Icon(AIcons.settings),
+              onPressed: () => showSauceNaoKeyDialog(context),
+              tooltip: 'SauceNAO API key',
+            ),
         ],
       ),
       body: SafeArea(child: _buildBody(context)),
-      floatingActionButton: _result != null && _checked.isNotEmpty
+      floatingActionButton: !_loading && (widget.isPreset || (_result != null && _checked.isNotEmpty))
           ? FloatingActionButton.extended(
               onPressed: _apply,
               icon: const Icon(AIcons.apply),
-              label: Text('Add ${_checked.length} tags'),
+              label: Text(_checked.isEmpty ? 'No tags' : 'Add ${_checked.length} tags'),
             )
           : null,
     );
@@ -226,12 +262,10 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
       );
     }
 
-    final result = _result!;
-    final match = result.match;
+    final result = _result;
     final main = _suggestions.indexed.where((kv) => kv.$2.recommended).toList();
     final other = _suggestions.indexed.whereNot((kv) => kv.$2.recommended).toList();
-    final link = match.urls.firstOrNull;
-    final tagError = result.tagError;
+    final tagError = result?.tagError;
 
     // other tags in collapsed groups, to look through without being overwhelmed
     final otherGroups = <(String, List<(int, TagSuggestion)>)>[
@@ -243,29 +277,17 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
-        // the item and the match side by side, scrolling away with the list
-        _buildComparison(context, result),
-        ListTile(
-          title: Text('${match.similarity.toStringAsFixed(1)}% match on ${match.sourceName}'),
-          subtitle: Text(
-            [
-              'Found by ${result.engine}',
-              'Tags from ${result.tagSource}',
-              if (result.longRemaining != null) '${result.longRemaining} SauceNAO searches left today',
-            ].join(' · '),
-          ),
-          trailing: link != null
-              ? IconButton(
-                  icon: const Icon(AIcons.openOutside),
-                  onPressed: () => AvesApp.launchUrl(link),
-                  tooltip: 'Open source',
-                )
-              : null,
-        ),
+        if (result == null)
+          _buildPresetHeader(context)
+        else ...[
+          // the item and the match side by side, scrolling away with the list
+          _buildComparison(context, result),
+          _buildMatchTile(result),
+        ],
         if (_suggestions.isEmpty)
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('The match has no new tags for this item.'),
+            child: Text('No new tags for this item.'),
           ),
         if (main.isNotEmpty) ...[
           _header(context, 'Suggested'),
@@ -277,7 +299,7 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
             title: const Text('Could not get the full tag list from Danbooru'),
             subtitle: Text('Only the short summary from SauceNAO is shown.\n$tagError\nAdding your Danbooru login in ⚙ may help.'),
             isThreeLine: true,
-            trailing: result.danbooruId != null
+            trailing: result!.danbooruId != null
                 ? (_retryingDanbooru
                       ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
                       : IconButton(
@@ -305,6 +327,52 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildMatchTile(OnlineTagSearchResult result) {
+    final match = result.match;
+    final link = match.urls.firstOrNull;
+    return ListTile(
+      title: Text('${match.similarity.toStringAsFixed(1)}% match on ${match.sourceName}'),
+      subtitle: Text(
+        [
+          'Found by ${result.engine}',
+          'Tags from ${result.tagSource}',
+          if (result.longRemaining != null) '${result.longRemaining} SauceNAO searches left today',
+        ].join(' · '),
+      ),
+      trailing: link != null
+          ? IconButton(
+              icon: const Icon(AIcons.openOutside),
+              onPressed: () => AvesApp.launchUrl(link),
+              tooltip: 'Open source',
+            )
+          : null,
+    );
+  }
+
+  Widget _buildPresetHeader(BuildContext context) {
+    final link = widget.presetLink;
+    return ListTile(
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      leading: SizedBox(
+        width: 64,
+        height: 88,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Image(image: widget.entry.getThumbnail(extent: 256), fit: .cover),
+        ),
+      ),
+      title: Text(widget.presetTitle ?? ''),
+      subtitle: Text('Tags from ${widget.presetSource ?? 'metadata'}'),
+      trailing: link != null
+          ? IconButton(
+              icon: const Icon(AIcons.openOutside),
+              onPressed: () => AvesApp.launchUrl(link),
+              tooltip: 'Open source',
+            )
+          : null,
     );
   }
 
@@ -451,8 +519,9 @@ class _OnlineTagSearchPageState extends State<OnlineTagSearchPage> {
     });
   }
 
-  void _apply() {
+  void _apply({bool applyToRest = false}) {
     final tags = _checked.map((i) => _suggestions[i].target).toSet();
+    if (applyToRest) tags.add(OnlineTagSearchPage.applyToRestMarker);
     Navigator.maybeOf(context)?.pop<Set<String>>(tags);
   }
 }

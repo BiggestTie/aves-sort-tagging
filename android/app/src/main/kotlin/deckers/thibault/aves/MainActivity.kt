@@ -29,6 +29,7 @@ import app.loup.streams_channel.StreamsChannel
 import deckers.thibault.aves.channel.calls.AccessibilityHandler
 import deckers.thibault.aves.channel.calls.AnalysisHandler
 import deckers.thibault.aves.channel.calls.BulkOperationHandler
+import deckers.thibault.aves.channel.calls.ComicImportHandler
 import deckers.thibault.aves.channel.calls.AppAdapterHandler
 import deckers.thibault.aves.channel.calls.AppProfileHandler
 import deckers.thibault.aves.channel.calls.Coresult.Companion.safe
@@ -161,6 +162,7 @@ open class MainActivity : FlutterFragmentActivity() {
         MethodChannel(messenger, AccessibilityHandler.CHANNEL).setMethodCallHandler(AccessibilityHandler(this))
         MethodChannel(messenger, AnalysisHandler.CHANNEL).setMethodCallHandler(analysisHandler)
         MethodChannel(messenger, BulkOperationHandler.CHANNEL).setMethodCallHandler(BulkOperationHandler(this))
+        MethodChannel(messenger, ComicImportHandler.CHANNEL).setMethodCallHandler(ComicImportHandler(this))
         MethodChannel(messenger, AppAdapterHandler.CHANNEL).setMethodCallHandler(AppAdapterHandler(this))
         MethodChannel(messenger, DebugHandler.CHANNEL).setMethodCallHandler(DebugHandler(this))
         MethodChannel(messenger, DeviceHandler.CHANNEL).setMethodCallHandler(DeviceHandler(this))
@@ -358,7 +360,24 @@ open class MainActivity : FlutterFragmentActivity() {
 
             PICK_COLLECTION_FILTERS_REQUEST -> onCollectionFiltersPickResult(resultCode, data)
             EDIT_REQUEST -> onEditResult(resultCode, data)
+            PICK_ZIPS_REQUEST -> onZipsPickResult(resultCode, data)
         }
+    }
+
+    private fun onZipsPickResult(resultCode: Int, intent: Intent?) {
+        val uris = ArrayList<Uri>()
+        if (resultCode == RESULT_OK && intent != null) {
+            val clipData = intent.clipData
+            if (clipData != null) {
+                for (i in 0 until clipData.itemCount) {
+                    clipData.getItemAt(i).uri?.let(uris::add)
+                }
+            } else {
+                intent.data?.let(uris::add)
+            }
+        }
+        pendingZipPickHandler?.invoke(uris)
+        pendingZipPickHandler = null
     }
 
     private fun onCollectionFiltersPickResult(resultCode: Int, intent: Intent?) {
@@ -693,6 +712,7 @@ open class MainActivity : FlutterFragmentActivity() {
         const val SCOPED_STORAGE_PERMISSION_REQUEST = 5
         const val PICK_COLLECTION_FILTERS_REQUEST = 6
         const val EDIT_REQUEST = 7
+        const val PICK_ZIPS_REQUEST = 8
 
         const val INTENT_ACTION_APP_SETTINGS = "app_settings"
         const val INTENT_ACTION_EDIT = "edit"
@@ -738,6 +758,8 @@ open class MainActivity : FlutterFragmentActivity() {
         var pendingCollectionFilterPickHandler: ((filters: List<String>?) -> Unit)? = null
 
         var pendingEditIntentHandler: ((fields: FieldMap?) -> Unit)? = null
+
+        var pendingZipPickHandler: ((uris: List<Uri>) -> Unit)? = null
 
         private fun onStorageAccessResult(requestCode: Int, uri: Uri?) {
             Log.i(LOG_TAG, "onStorageAccessResult with requestCode=$requestCode, uri=$uri")

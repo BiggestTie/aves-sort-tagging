@@ -3,6 +3,8 @@ import 'package:aves/model/entry/extensions/images.dart';
 import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/model/tags/comics.dart';
 import 'package:aves/model/tags/tag_path.dart';
+import 'package:aves/theme/icons.dart';
+import 'package:aves/widgets/comics/comic_import_flow.dart';
 import 'package:aves/widgets/comics/comic_page.dart';
 import 'package:aves/widgets/comics/comic_reader_page.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
@@ -31,6 +33,14 @@ class _ComicsPageState extends State<ComicsPage> {
       appBar: AppBar(
         title: const Text('Comics'),
         actions: [
+          IconButton(
+            icon: const Icon(AIcons.fileImport),
+            onPressed: () async {
+              await importComicZips(context);
+              if (mounted) setState(() {});
+            },
+            tooltip: 'Import comics from zip files',
+          ),
           PopupMenuButton<String>(
             onSelected: (value) => setState(() {
               if (value == 'stack') Comics.stackInGallery = !Comics.stackInGallery;
@@ -51,7 +61,7 @@ class _ComicsPageState extends State<ComicsPage> {
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'No comics yet.\nSelect the pages in the gallery, open Edit tags, and tap the book button to make a comic.',
+                    'No comics yet.\nSelect the pages in the gallery, open Edit tags, and tap the book button to make a comic.\nOr tap the import button to add comics from zip files.',
                     textAlign: .center,
                     style: theme.textTheme.bodyMedium,
                   ),
