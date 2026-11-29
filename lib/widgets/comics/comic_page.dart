@@ -55,12 +55,15 @@ class _ComicPageState extends State<ComicPage> {
           PopupMenuButton<String>(
             onSelected: (value) {
               switch (value) {
-                case 'sort':
-                  _sortByFileName();
+                case 'date':
+                  _sortPages(Comics.compareByDate);
+                case 'name':
+                  _sortPages(Comics.compareByFileName);
               }
             },
             itemBuilder: (context) => const [
-              PopupMenuItem(value: 'sort', child: Text('Sort pages by file name')),
+              PopupMenuItem(value: 'date', child: Text('Sort pages by date saved')),
+              PopupMenuItem(value: 'name', child: Text('Sort pages by file name')),
             ],
           ),
         ],
@@ -121,8 +124,8 @@ class _ComicPageState extends State<ComicPage> {
     Comics.saveOrder(widget.comicTag, _pages);
   }
 
-  void _sortByFileName() {
-    setState(() => _pages.sort(Comics.compareByFileName));
+  void _sortPages(Comparator<AvesEntry> compare) {
+    setState(() => _pages.sort(compare));
     Comics.saveOrder(widget.comicTag, _pages);
   }
 

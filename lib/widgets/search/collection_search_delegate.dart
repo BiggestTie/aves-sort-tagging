@@ -26,6 +26,7 @@ import 'package:aves/model/source/location/country.dart';
 import 'package:aves/model/source/location/place.dart';
 import 'package:aves/model/source/tag.dart';
 import 'package:aves/services/media/enums.dart';
+import 'package:aves/theme/icons.dart';
 import 'package:aves/widgets/collection/collection_page.dart';
 import 'package:aves/widgets/common/action_mixins/feedback.dart';
 import 'package:aves/widgets/common/action_mixins/vault_aware.dart';
@@ -36,6 +37,7 @@ import 'package:aves/widgets/common/identity/aves_filter_chip.dart';
 import 'package:aves/widgets/common/search/delegate.dart';
 import 'package:aves/widgets/common/search/page.dart';
 import 'package:aves/widgets/tags/tag_portrait_popup.dart';
+import 'package:aves/widgets/tags/tag_rename_flow.dart';
 import 'package:aves/widgets/tags/tag_tree_list.dart';
 import 'package:aves/widgets/viewer/controls/notifications.dart';
 import 'package:material_ui/material_ui.dart';
@@ -320,7 +322,19 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
             TagTreeList(
               source: source,
               upQuery: upQuery,
-              onLongPress: (tag) => showTagPortraitPopup(context, tag: tag),
+              onLongPress: (tag) => showTagPortraitPopup(
+                context,
+                tag: tag,
+                actions: [
+                  TagPopupAction(
+                    label: 'Move or rename',
+                    icon: AIcons.edit,
+                    onTap: () {
+                      if (context.mounted) return moveOrRenameTag(context, tag);
+                    },
+                  ),
+                ],
+              ),
               onTap: (tag) {
                 final filter = TagFilter(tag);
                 if (!hiddenFilters.contains(filter)) {

@@ -8,6 +8,7 @@ import 'package:aves/model/tags/comics.dart';
 import 'package:aves/model/tags/tag_catalog.dart';
 import 'package:aves/model/tags/tag_path.dart';
 import 'package:aves/model/tags/tag_portraits.dart';
+import 'package:aves/model/tags/tag_rename.dart';
 import 'package:aves/theme/durations.dart';
 import 'package:aves/theme/icons.dart';
 import 'package:aves/theme/themes.dart';
@@ -22,6 +23,7 @@ import 'package:aves/widgets/dialogs/entry_editors/tag_implication_dialog.dart';
 import 'package:aves/widgets/tags/online_tag_search_page.dart';
 import 'package:aves/widgets/tags/tag_portrait_crop_page.dart';
 import 'package:aves/widgets/tags/tag_portrait_popup.dart';
+import 'package:aves/widgets/tags/tag_rename_flow.dart';
 import 'package:aves/widgets/tags/tag_tree_list.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -380,10 +382,19 @@ class _TagEditorPageState extends State<TagEditorPage> {
   Future<void> _showTagPopup(String tag) async {
     final portraits = TagPortraits.instance;
     final singleEntry = filtersByEntry.length == 1 ? filtersByEntry.keys.first : null;
+    // the text being typed can become the last part of a tag under this one
+    final typed = TagPath.normalize(_newTagTextController.text);
+    final typedLeaf = typed.isEmpty || typed.startsWith('$tag${TagPath.separator}') ? null : TagPath.leaf(typed);
     await showTagPortraitPopup(
       context,
       tag: tag,
       actions: [
+        if (typedLeaf != null && typedLeaf.toLowerCase() != TagPath.leaf(tag).toLowerCase())
+          TagPopupAction(
+            label: 'Add “$typedLeaf” under it',
+            icon: AIcons.apply,
+            onTap: () => _addTag(TagFilter('$tag${TagPath.separator}$typedLeaf')),
+          ),
         if (singleEntry != null)
           TagPopupAction(
             label: portraits.has(tag) ? 'Use this image' : 'Set from this image',
@@ -409,8 +420,25 @@ class _TagEditorPageState extends State<TagEditorPage> {
           icon: AIcons.tag,
           onTap: () => _editImplications(tag),
         ),
+        TagPopupAction(
+          label: 'Move or rename',
+          icon: AIcons.edit,
+          onTap: () => _moveTag(tag),
+        ),
       ],
     );
+  }
+
+  Future<void> _moveTag(String tag) async {
+    final newPath = await moveOrRenameTag(context, tag);
+    if (newPath == null || !mounted) return;
+    // the items being edited keep their pending changes, with the new path
+    filtersByEntry.forEach((entry, filters) {
+      final moved = filters.whereType<TagFilter>().where((v) => TagPath.isWithin(v.tag, tag)).toList();
+      filters.removeAll(moved);
+      filters.addAll(moved.map((v) => TagFilter(TagRename.renamedOrSame(v.tag, tag, newPath))));
+    });
+    setState(() {});
   }
 
   // fills the text field with the tag path, ready to type the new last part,
@@ -474,9 +502,9 @@ class _TagEditorPageState extends State<TagEditorPage> {
     final comicTag = Comics.tagFor(title);
     if (!Comics.isComicTag(comicTag)) return;
 
-    // existing pages keep their order, new pages follow by file name
+    // existing pages keep their order, new pages follow as saved (oldest first)
     final existingPages = Comics.pagesOf(source, comicTag);
-    final newPages = filtersByEntry.keys.where((v) => !existingPages.contains(v)).toList()..sort(Comics.compareByFileName);
+    final newPages = filtersByEntry.keys.where((v) => !existingPages.contains(v)).toList()..sort(Comics.compareByDate);
     Comics.saveOrder(comicTag, [...existingPages, ...newPages]);
     _addTag(TagFilter(comicTag));
   }

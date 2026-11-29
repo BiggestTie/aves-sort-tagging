@@ -70,6 +70,28 @@ class TagPortraits {
     changeNotifier.value++;
   }
 
+  // moves the portraits of `from` and the tags below it, keeping existing portraits at the destination
+  Future<void> rename(String from, String to) async {
+    await ensureLoaded();
+    final dir = _directory;
+    if (dir == null) return;
+    final affected = _tags.where((tag) => TagPath.isWithin(tag, from)).toList();
+    for (final tag in affected) {
+      final newTag = TagPath.normalize('$to${tag.substring(from.length)}');
+      if (newTag == tag) continue;
+      final source = File(p.join(dir.path, _fileNameForTag(tag)));
+      if (!_tags.contains(newTag) && await source.exists()) {
+        await source.rename(p.join(dir.path, _fileNameForTag(newTag)));
+        _tags.add(newTag);
+      } else if (await source.exists()) {
+        await source.delete();
+      }
+      await FileImage(source).evict();
+      _tags.remove(tag);
+    }
+    if (affected.isNotEmpty) changeNotifier.value++;
+  }
+
   // file names are the tag path encoded in base64, which is safe for file systems
   static String _fileNameForTag(String tag) => '${base64Url.encode(utf8.encode(tag)).replaceAll('=', '')}.png';
 

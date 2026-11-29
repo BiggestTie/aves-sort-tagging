@@ -1,4 +1,5 @@
 import 'package:aves/model/entry/entry.dart';
+import 'package:aves/model/entry/sort.dart';
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/model/tags/tag_path.dart';
@@ -36,14 +37,18 @@ class Comics {
     return ordered(comicTag, pages);
   }
 
-  // pages in the saved order, then pages not ordered yet, by file name
+  // pages in the saved order, then pages not ordered yet, oldest first
   static List<AvesEntry> ordered(String comicTag, List<AvesEntry> pages) {
     final order = settings.comicOrders[comicTag] ?? const [];
     final rank = {for (final (i, key) in order.indexed) key: i};
     final known = pages.where((v) => rank.containsKey(keyOf(v))).sortedBy<num>((v) => rank[keyOf(v)]!);
-    final others = pages.whereNot((v) => rank.containsKey(keyOf(v))).sorted(compareByFileName);
+    final others = pages.whereNot((v) => rank.containsKey(keyOf(v))).sorted(compareByDate);
     return [...known, ...others];
   }
+
+  // oldest first, i.e. the gallery date order reversed, as pages are usually saved in reading order
+  // (file names, often random for downloads, only break ties)
+  static int compareByDate(AvesEntry a, AvesEntry b) => AvesEntrySort.compareByDate(b, a);
 
   static void saveOrder(String comicTag, List<AvesEntry> pages) {
     settings.comicOrders = {...settings.comicOrders, comicTag: pages.map(keyOf).toList()};
