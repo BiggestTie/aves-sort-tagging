@@ -12,7 +12,6 @@ import 'package:aves/services/comic_import_service.dart';
 import 'package:aves/widgets/collection/entry_set_action_delegate.dart';
 import 'package:aves/widgets/dialogs/aves_dialog.dart';
 import 'package:aves/widgets/tags/online_tag_search_page.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -21,7 +20,7 @@ class _ImportedComic {
   final String comicTag;
   final List<AvesEntry> pages;
 
-  const _ImportedComic(this.meta, this.comicTag, this.pages);
+  const new(this.meta, this.comicTag, this.pages);
 }
 
 // Imports comics from zip files:
@@ -174,8 +173,7 @@ Future<void> importComicZips(BuildContext context) async {
 // (matched by media store ID, as URIs may differ in their volume name)
 Future<List<AvesEntry>> _waitForEntries(CollectionSource source, Set<String> uris) async {
   final uriById = {
-    for (final uri in uris)
-      if (int.tryParse(Uri.parse(uri).pathSegments.lastOrNull ?? '') case final id?) id: uri,
+    for (final uri in uris) ?int.tryParse(Uri.parse(uri).pathSegments.lastOrNull ?? ''): uri,
   };
   List<AvesEntry> found() => source.allEntries.where((v) => uriById.containsKey(v.contentId)).toList();
 
