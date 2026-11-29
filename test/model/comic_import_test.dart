@@ -60,4 +60,10 @@ void main() {
   test('folder names are safe', () {
     expect(ComicZipMeta.folderName('What? A: Title / Part 2'), 'What A Title Part 2');
   });
+
+  test('only JPEG and PNG pages are kept as is', () {
+    expect(ComicZipMeta.isTaggableImage('001.JPG'), isTrue);
+    expect(ComicZipMeta.isTaggableImage('pages/2.png'), isTrue);
+    expect(ComicZipMeta.isTaggableImage('3.webp'), isFalse);
+  });
 }

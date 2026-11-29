@@ -24,7 +24,7 @@ class _ImportedComic {
 }
 
 // Imports comics from zip files:
-// 1. pages are extracted to `Pictures/Comics/<title>/`, in reading order
+// 1. pages are extracted to `Pictures/Comics/<title>/`, in reading order (WebP and others converted to JPEG or PNG)
 // 2. the tags from each `meta.json` are reviewed, as with tags found online
 // 3. all pages are tagged at once, with `Comic|<title>` and the chosen tags
 Future<void> importComicZips(BuildContext context) async {
@@ -32,83 +32,78 @@ Future<void> importComicZips(BuildContext context) async {
   if (uris.isEmpty || !context.mounted) return;
 
   final source = context.read<CollectionSource>();
-  final progress = ValueNotifier<String>('Reading zip files…');
   final imported = <_ImportedComic>[];
   final skipped = <String>[];
   final failed = <String>[];
 
-  final navigator = Navigator.of(context);
-  unawaited(
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(width: 20),
-              Expanded(
-                child: ValueListenableBuilder<String>(
-                  valueListenable: progress,
-                  builder: (context, value, child) => Text(value),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-
-  await BulkOperationService.start(title: 'Importing comics', total: uris.length);
-  try {
+  // read all zips first, to know whether pages need converting
+  final infos = <ComicZipInfo>[];
+  await _withProgress(context, 'Reading zip files…', (progress) async {
     for (final (i, uri) in uris.indexed) {
-      progress.value = 'Importing ${i + 1} of ${uris.length}…';
-      await BulkOperationService.update(title: 'Importing comics', done: i, total: uris.length);
+      progress.value = 'Reading zip ${i + 1} of ${uris.length}…';
       try {
-        final info = await ComicImportService.readZipInfo(uri);
-        final meta = ComicZipMeta.parse(info.meta, fallbackName: info.name);
-        if (info.images.isEmpty) {
-          failed.add('${info.name} (no images)');
-          continue;
-        }
-        final comicTag = Comics.tagFor(meta.title);
-        if (Comics.pagesOf(source, comicTag).isNotEmpty || imported.any((v) => v.comicTag == comicTag)) {
-          skipped.add(meta.title);
-          continue;
-        }
-        progress.value = 'Importing ${i + 1} of ${uris.length}…\n${meta.title}';
-
-        final names = ComicZipMeta.pageFileNames(info.images);
-        final newUris = (await ComicImportService.extractZip(
-          uri: uri,
-          folder: ComicZipMeta.folderName(meta.title),
-          names: names,
-        )).toSet();
-        if (newUris.isEmpty) {
-          failed.add('${meta.title} (could not save pages)');
-          continue;
-        }
-
-        final pages = await _waitForEntries(source, newUris);
-        if (pages.isEmpty) {
-          failed.add('${meta.title} (pages not found after saving)');
-          continue;
-        }
-        pages.sort(Comics.compareByFileName);
-        Comics.saveOrder(comicTag, pages);
-        imported.add(_ImportedComic(meta, comicTag, pages));
+        infos.add(await ComicImportService.readZipInfo(uri));
       } catch (error, stack) {
-        debugPrint('failed to import comic zip=$uri: $error\n$stack');
+        debugPrint('failed to read comic zip=$uri: $error\n$stack');
         failed.add('$error');
       }
     }
+  });
+  if (!context.mounted) return;
+
+  ComicPageFormat? convertTo;
+  final needsConversion = infos.any((info) => info.images.any((name) => !ComicZipMeta.isTaggableImage(name)));
+  if (needsConversion) {
+    convertTo = await _askPageFormat(context);
+    if (convertTo == null || !context.mounted) return;
+  }
+
+  await BulkOperationService.start(title: 'Importing comics', total: infos.length);
+  try {
+    await _withProgress(context, 'Importing…', (progress) async {
+      for (final (i, info) in infos.indexed) {
+        progress.value = 'Importing ${i + 1} of ${infos.length}…';
+        await BulkOperationService.update(title: 'Importing comics', done: i, total: infos.length);
+        try {
+          final meta = ComicZipMeta.parse(info.meta, fallbackName: info.name);
+          if (info.images.isEmpty) {
+            failed.add('${info.name} (no images)');
+            continue;
+          }
+          final comicTag = Comics.tagFor(meta.title);
+          if (Comics.pagesOf(source, comicTag).isNotEmpty || imported.any((v) => v.comicTag == comicTag)) {
+            skipped.add(meta.title);
+            continue;
+          }
+          progress.value = 'Importing ${i + 1} of ${infos.length}…\n${meta.title}';
+
+          final newUris = (await ComicImportService.extractZip(
+            uri: info.uri,
+            folder: ComicZipMeta.folderName(meta.title),
+            names: ComicZipMeta.pageFileNames(info.images),
+            convertTo: convertTo,
+          )).toSet();
+          if (newUris.isEmpty) {
+            failed.add('${meta.title} (could not save pages)');
+            continue;
+          }
+
+          final pages = await _waitForEntries(source, newUris);
+          if (pages.isEmpty) {
+            failed.add('${meta.title} (pages not found after saving)');
+            continue;
+          }
+          pages.sort(Comics.compareByFileName);
+          Comics.saveOrder(comicTag, pages);
+          imported.add(_ImportedComic(meta, comicTag, pages));
+        } catch (error, stack) {
+          debugPrint('failed to import comic zip=${info.uri}: $error\n$stack');
+          failed.add('${info.name}: $error');
+        }
+      }
+    });
   } finally {
     await BulkOperationService.stop();
-    navigator.pop();
-    progress.dispose();
   }
   if (!context.mounted) return;
 
@@ -194,4 +189,67 @@ Set<String> _suggestedTags(CollectionSource source, OnlinePostTags tags) {
     rememberedMappings: settings.onlineTagMappings,
   );
   return suggester.suggest(tags).where((v) => v.recommended).map((v) => v.target).toSet();
+}
+
+// shows a progress dialog while running the task
+Future<void> _withProgress(BuildContext context, String initial, Future<void> Function(ValueNotifier<String> progress) task) async {
+  final progress = ValueNotifier<String>(initial);
+  final navigator = Navigator.of(context);
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(width: 20),
+              Expanded(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: progress,
+                  builder: (context, value, child) => Text(value),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  try {
+    await task(progress);
+  } finally {
+    navigator.pop();
+    progress.dispose();
+  }
+}
+
+Future<ComicPageFormat?> _askPageFormat(BuildContext context) {
+  return showDialog<ComicPageFormat>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Convert pages'),
+      content: const Text(
+        'Some pages are WebP (or another format) that cannot be tagged, so they will be converted when importing.\n\n'
+        'JPEG: smaller files, very slight quality loss.\n'
+        'PNG: no quality loss, much larger files.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.maybeOf(context)?.pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.maybeOf(context)?.pop(ComicPageFormat.png),
+          child: const Text('PNG'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.maybeOf(context)?.pop(ComicPageFormat.jpeg),
+          child: const Text('JPEG'),
+        ),
+      ],
+    ),
+  );
 }

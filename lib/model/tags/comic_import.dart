@@ -105,6 +105,9 @@ class ComicZipMeta {
     return s.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
+  // JPEG and PNG pages can be tagged, other formats are converted
+  static bool isTaggableImage(String name) => const {'.jpg', '.jpeg', '.png'}.contains(p.extension(name).toLowerCase());
+
   // folder name safe for the file system
   static String folderName(String title) {
     final name = title.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();

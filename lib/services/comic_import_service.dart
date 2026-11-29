@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+// format for pages in other formats (e.g. WebP), as they cannot always be tagged
+enum ComicPageFormat { jpeg, png }
+
 class ComicZipInfo {
   final String uri;
   final String name;
@@ -45,11 +48,13 @@ class ComicImportService {
     required String uri,
     required String folder,
     required Map<String, String> names,
+    ComicPageFormat? convertTo,
   }) async {
     final result = await _platform.invokeMethod('extractZip', {
       'uri': uri,
       'folder': folder,
       'names': names,
+      'convertTo': convertTo?.name,
     });
     return (result as List?)?.cast<String>() ?? [];
   }
