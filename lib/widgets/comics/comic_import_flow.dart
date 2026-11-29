@@ -88,9 +88,14 @@ Future<void> importComicZips(BuildContext context) async {
             continue;
           }
 
-          final pages = await _waitForEntries(source, newUris);
+          final pages = await _waitForEntries(source, newUris, progress, 'Importing ${i + 1} of ${infos.length}…\n${meta.title}');
           if (pages.isEmpty) {
             failed.add('${meta.title} (pages not found after saving)');
+            continue;
+          }
+          if (pages.length < newUris.length) {
+            failed.add('${meta.title}: only ${pages.length} of ${newUris.length} pages could be added. Import it again to complete it.');
+            // left untagged, so that importing it again replaces these pages
             continue;
           }
           pages.sort(Comics.compareByFileName);
@@ -164,20 +169,35 @@ Future<void> importComicZips(BuildContext context) async {
   );
 }
 
-// new items can take a moment to be visible in the media store
+// new items can take a while to be added to the collection: for large comics,
+// the app is often already busy adding them on its own (when it sees new files),
+// in which case a refresh request is ignored, so it waits as long as pages keep coming
 // (matched by media store ID, as URIs may differ in their volume name)
-Future<List<AvesEntry>> _waitForEntries(CollectionSource source, Set<String> uris) async {
+Future<List<AvesEntry>> _waitForEntries(CollectionSource source, Set<String> uris, ValueNotifier<String> progress, String title) async {
   final uriById = {
     for (final uri in uris) ?int.tryParse(Uri.parse(uri).pathSegments.lastOrNull ?? ''): uri,
   };
   List<AvesEntry> found() => source.allEntries.where((v) => uriById.containsKey(v.contentId)).toList();
 
-  var pending = uris;
-  for (var attempt = 0; attempt < 6 && pending.isNotEmpty; attempt++) {
-    if (attempt > 0) await Future.delayed(const Duration(seconds: 1));
-    await source.refreshUris(pending);
+  const stallTimeout = Duration(seconds: 90);
+  var foundCount = 0;
+  var lastProgress = DateTime.now();
+  while (true) {
     final foundIds = found().map((v) => v.contentId).toSet();
-    pending = uriById.entries.where((kv) => !foundIds.contains(kv.key)).map((kv) => kv.value).toSet();
+    if (foundIds.length > foundCount) {
+      foundCount = foundIds.length;
+      lastProgress = DateTime.now();
+    }
+    if (foundCount >= uriById.length) break;
+    if (DateTime.now().difference(lastProgress) > stallTimeout) break;
+    progress.value = '$title\nAdding pages: $foundCount of ${uriById.length}…';
+
+    if (source.isReady) {
+      final pending = uriById.entries.where((kv) => !foundIds.contains(kv.key)).map((kv) => kv.value).toSet();
+      await source.refreshUris(pending);
+      if (found().length >= uriById.length) continue;
+    }
+    await Future.delayed(const Duration(seconds: 1));
   }
   return found();
 }
