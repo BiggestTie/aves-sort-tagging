@@ -329,8 +329,8 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
                   TagPopupAction(
                     label: 'Move or rename',
                     icon: AIcons.edit,
-                    onTap: () {
-                      if (context.mounted) return moveOrRenameTag(context, tag);
+                    onTap: () async {
+                      if (context.mounted) await moveOrRenameTag(context, tag);
                     },
                   ),
                 ],
