@@ -47,6 +47,8 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
   final CollectionSource source;
   final CollectionLens? parentCollection;
   final ValueNotifier<String?> _expandedSectionNotifier = ValueNotifier(null);
+  // nested tag search by default, or the original search with albums first
+  final ValueNotifier<bool> _albumSearchNotifier = ValueNotifier(false);
   final FocusNode _suggestionsTopFocusNode = FocusNode();
   final ScrollController _suggestionsScrollController = ScrollController();
   late final List<MimeFilter> _mimeTypeFilters;
@@ -91,6 +93,7 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
   @override
   void dispose() {
     _expandedSectionNotifier.dispose();
+    _albumSearchNotifier.dispose();
     _suggestionsTopFocusNode.dispose();
     _suggestionsScrollController.dispose();
     super.dispose();
@@ -117,9 +120,10 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
           }
           return false;
         },
-        child: ValueListenableBuilder<String?>(
-          valueListenable: _expandedSectionNotifier,
-          builder: (context, expandedSection, child) {
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_expandedSectionNotifier, _albumSearchNotifier]),
+          builder: (context, child) {
+            final albumSearch = _albumSearchNotifier.value;
             final queryFilter = _buildQueryFilter(false);
             return Selector<Settings, Set<CollectionFilter>>(
               selector: (context, s) => s.hiddenFilters,
@@ -141,6 +145,7 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
                     TvEdgeFocus(
                       focusNode: _suggestionsTopFocusNode,
                     ),
+                    _buildModeSelector(albumSearch),
                     _buildFilterRow(
                       context: context,
                       filters: [
@@ -152,7 +157,8 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
                       heroTypeBuilder: (filter) => filter == queryFilter ? HeroType.always : HeroType.onTap,
                     ),
                     // nested tags matching the query, as a tree, right at the top
-                    if (upQuery.isNotEmpty) _buildTagTree(context, upQuery),
+                    if (!albumSearch && upQuery.isNotEmpty) _buildTagTree(context, upQuery),
+                    if (albumSearch) _buildAlbumFilters(isVisible),
                     if (upQuery.isEmpty && history.isNotEmpty)
                       _buildFilterRow(
                         context: context,
@@ -161,11 +167,11 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
                       ),
                     _buildDateFilters(context, isVisible),
                     _buildMimeTypeFilters(context, isVisible),
-                    _buildAlbumFilters(isVisible),
+                    if (!albumSearch) _buildAlbumFilters(isVisible),
                     _buildCountryFilters(isVisible),
                     _buildStateFilters(isVisible),
                     _buildPlaceFilters(isVisible),
-                    _buildTagFilters(isVisible, groupsOnly: upQuery.isNotEmpty),
+                    _buildTagFilters(isVisible, groupsOnly: !albumSearch && upQuery.isNotEmpty),
                     _buildRatingFilters(context, isVisible),
                     _buildMetadataFilters(context, isVisible),
                     _buildCredentialsFilters(context, isVisible),
@@ -303,6 +309,21 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
     );
   }
 
+  Widget _buildModeSelector(bool albumSearch) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: false, icon: Icon(AIcons.tag), label: Text('Nested tags')),
+          ButtonSegment(value: true, icon: Icon(AIcons.album), label: Text('Albums & all')),
+        ],
+        selected: {albumSearch},
+        showSelectedIcon: false,
+        onSelectionChanged: (selection) => _albumSearchNotifier.value = selection.first,
+      ),
+    );
+  }
+
   Widget _buildTagTree(BuildContext context, String upQuery) {
     return StreamBuilder<TagsChangedEvent>(
       stream: source.eventBus.on<TagsChangedEvent>(),
@@ -326,6 +347,11 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
                 context,
                 tag: tag,
                 actions: [
+                  TagPopupAction(
+                    label: 'Filter out',
+                    icon: AIcons.reverse,
+                    onTap: () => _select(context, {TagFilter(tag).reverse()}),
+                  ),
                   TagPopupAction(
                     label: 'Move or rename',
                     icon: AIcons.edit,
